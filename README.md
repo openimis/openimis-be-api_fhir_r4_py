@@ -20,6 +20,18 @@ when interacting with openIMIS.
 ## Documentation
 The documentation for this module can be found at [openIMIS Wiki page](https://openimis.atlassian.net/wiki/spaces/OP/pages/1233649676/openIMIS+FHIR+R4+Overview+Page).
 
+## Insuree claim visit type
+
+The openIMIS claim visit type `I` (`Claim.INSUREE_CLAIM`, "Insuree claim") is
+supported on both Claim and ClaimResponse. It identifies claims submitted by an
+insuree so they can be scrutinised separately from provider emergency or referral
+claims.
+
+The existing openIMIS mapping carries this code in `type.coding`, using the
+configured `CodeSystem/claim-visit-type` system. Both converters preserve `I`
+when importing and exporting. This is an openIMIS visit-type code, not a new
+standard HL7 claim-type code, and it does not specify the payment recipient.
+
 ## Resource Available
 
 Location
