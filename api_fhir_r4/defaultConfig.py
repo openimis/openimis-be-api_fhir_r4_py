@@ -185,6 +185,7 @@ DEFAULT_CFG = {
     },
     "R4_fhir_subscription_config": {
         "fhir_sub_search_perms": ["158001"],
+        "fhir_sub_search_all_perms": ["158005"],
         "fhir_sub_create_perms": ["158002"],
         "fhir_sub_update_perms": ["158003"],
         "fhir_sub_delete_perms": ["158004"],
