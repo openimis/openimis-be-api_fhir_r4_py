@@ -63,13 +63,15 @@ class TestSubscriptionNotificationClient(LogInMixin, TestCase):
         self.assertListEqual(expected, list(response))
         session.assert_any_call(
             headers=self.EXPECTED_HEADER_1,
-            url="http://test-subscription-endpoint.io/post_uri/",
+            url="https://test-subscription-endpoint.io/post_uri/",
             data='{"notification_content":"content"}',
+            allow_redirects=False,
         )
         session.assert_any_call(
             headers=self.EXPECTED_HEADER_2,
-            url="http://test-subscription-endpoint.io/post_uri/",
+            url="https://test-subscription-endpoint.io/post_uri/",
             data='{"notification_content":"content"}',
+            allow_redirects=False,
         )
 
     @async_to_sync
@@ -94,14 +96,16 @@ class TestSubscriptionNotificationClient(LogInMixin, TestCase):
         ]
         self.assertListEqual(expected, list(response))
         session.assert_any_call(
-            url="http://test-subscription-endpoint.io/post_uri/",
+            url="https://test-subscription-endpoint.io/post_uri/",
             headers=self.EXPECTED_HEADER_1,
             data='{"notification_content":"content"}',
+            allow_redirects=False,
         )
         session.assert_any_call(
-            url="http://test-subscription-endpoint.io/post_uri/",
+            url="https://test-subscription-endpoint.io/post_uri/",
             headers=self.EXPECTED_HEADER_2,
             data='{"notification_content":"content"}',
+            allow_redirects=False,
         )
 
     def _create_test_subscriptions(self):
@@ -115,7 +119,7 @@ class TestSubscriptionNotificationClient(LogInMixin, TestCase):
         sub = Subscription(
             status=1,
             channel=0,
-            endpoint="http://test-subscription-endpoint.io/post_uri/",
+            endpoint="https://test-subscription-endpoint.io/post_uri/",
             headers=headers,
             expiring=datetime.datetime.now() + datetime.timedelta(days=10),
         )

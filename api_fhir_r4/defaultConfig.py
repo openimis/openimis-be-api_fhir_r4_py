@@ -190,6 +190,9 @@ DEFAULT_CFG = {
         "fhir_sub_status_active": "active",
         "get_fhir_sub_criteria_key_resource": "resource",
         "get_fhir_sub_criteria_key_resource_type": "resource_type",
+        "fhir_sub_allowed_hosts": [],
+        "fhir_sub_require_https": True,
+        "fhir_sub_notification_timeout": 10,
     },
     "R4_fhir_payment_notice_config": {
         "get_fhir_payment_notice_status_active": "active",

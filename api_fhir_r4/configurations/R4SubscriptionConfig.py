@@ -67,3 +67,20 @@ class R4SubscriptionConfig(SubscriptionConfiguration):
         return cls.get_config_attribute("R4_fhir_subscription_config").get(
             "get_fhir_sub_criteria_key_resource_type", "resource_type"
         )
+
+    @classmethod
+    def _subscription_config(cls):
+        return cls.get_config_attribute("R4_fhir_subscription_config") or {}
+
+    @classmethod
+    def get_fhir_sub_allowed_hosts(cls):
+        hosts = cls._subscription_config().get("fhir_sub_allowed_hosts") or []
+        return [hosts] if isinstance(hosts, str) else list(hosts)
+
+    @classmethod
+    def get_fhir_sub_require_https(cls):
+        return bool(cls._subscription_config().get("fhir_sub_require_https", True))
+
+    @classmethod
+    def get_fhir_sub_notification_timeout(cls):
+        return cls._subscription_config().get("fhir_sub_notification_timeout") or 10
