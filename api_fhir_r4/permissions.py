@@ -195,3 +195,18 @@ class FHIRApiSubscriptionPermissions(FHIRApiPermissions):
     permissions_put = R4SubscriptionConfig.get_fhir_sub_update_perms()
     permissions_patch = R4SubscriptionConfig.get_fhir_sub_update_perms()
     permissions_delete = R4SubscriptionConfig.get_fhir_sub_delete_perms()
+
+    def has_permission(self, request, view):
+        # Reading takes either right (OP-3351): `fhir_sub_search_perms` reads one's own
+        # subscriptions, `fhir_sub_search_all_perms` every subscription. Which rows each
+        # one shows is decided by SubscriptionViewSet.get_queryset; here, either is
+        # enough to get in. An empty right list never grants access.
+        if request.method == 'GET' and request.user and request.user.is_authenticated:
+            return any(
+                perms and request.user.has_perms(perms)
+                for perms in (
+                    R4SubscriptionConfig.get_fhir_sub_search_perms(),
+                    R4SubscriptionConfig.get_fhir_sub_search_all_perms(),
+                )
+            )
+        return super().has_permission(request, view)
