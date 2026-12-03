@@ -1,7 +1,9 @@
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework.exceptions import PermissionDenied, APIException
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.viewsets import ModelViewSet
 
+from api_fhir_r4.configurations import R4SubscriptionConfig
 from api_fhir_r4.models import Subscription
 from api_fhir_r4.openapi_schema_extensions import get_inline_error_serializer
 from api_fhir_r4.permissions import FHIRApiSubscriptionPermissions
@@ -36,6 +38,21 @@ class SubscriptionViewSet(BaseFHIRView, ListModelMixin, RetrieveModelMixin, Mode
 
     def get_queryset(self):
         queryset = Subscription.objects.filter(is_deleted=False).order_by('date_created')
+        # A subscription carries its owner's endpoint and headers (OP-3351). Listing,
+        # reading, updating and deleting see the caller's own subscriptions only, so
+        # another user's subscription is simply not found. The search-all right widens
+        # reading, never updating or deleting.
+        user = self.request.user
+        if not user or not user.is_authenticated:
+            return queryset.none()
+        search_all_perms = R4SubscriptionConfig.get_fhir_sub_search_all_perms()
+        can_read_all = (
+            self.request.method in SAFE_METHODS
+            and bool(search_all_perms)
+            and user.has_perms(search_all_perms)
+        )
+        if not can_read_all:
+            queryset = queryset.filter(user_created=user)
         return DateUpdatedRequestParameterFilter(self.request).filter_queryset(queryset)
 
     def perform_destroy(self, instance):
