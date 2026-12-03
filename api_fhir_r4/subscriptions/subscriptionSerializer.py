@@ -1,5 +1,6 @@
 from copy import deepcopy
 
+from django.utils.module_loading import import_string
 from drf_spectacular.utils import inline_serializer
 from rest_framework import fields
 from rest_framework.exceptions import ValidationError, APIException, PermissionDenied
@@ -7,12 +8,6 @@ from rest_framework.exceptions import ValidationError, APIException, PermissionD
 from api_fhir_r4.configurations import R4SubscriptionConfig
 from api_fhir_r4.subscriptions import SubscriptionConverter
 from api_fhir_r4.models import Subscription
-from api_fhir_r4.permissions import (
-    FHIRApiInsureePermissions,
-    FHIRApiInvoicePermissions,
-    FHIRApiHealthServicePermissions,
-    FHIRApiClaimPermissions,
-)
 from api_fhir_r4.serializers import BaseFHIRSerializer
 from api_fhir_r4.services import SubscriptionService
 from api_fhir_r4.mixins import RetrieveModelMixin
@@ -22,12 +17,30 @@ class SubscriptionSerializer(BaseFHIRSerializer, RetrieveModelMixin):
     fhirConverter = SubscriptionConverter
     _error_while_saving = "Error while saving a subscription: %(msg)s"
 
+    # FHIR resource named in the criteria -> (module config class, attribute holding
+    # its read right). The right is read from the config class when the request is
+    # made (OP-3351): a list copied at import time misses a ModuleConfiguration
+    # override, and is empty when this module is imported before the other module's
+    # `ready()` has run.
     resource_permissions = {
-        "patient": FHIRApiInsureePermissions.permissions_get,
-        "invoice": FHIRApiInvoicePermissions.permissions_get,
-        "organisation": FHIRApiHealthServicePermissions.permissions_get,
-        "claim": FHIRApiClaimPermissions.permissions_get,
+        "patient": ("insuree.apps.InsureeConfig", "gql_query_insurees_perms"),
+        "invoice": ("invoice.apps.InvoiceConfig", "gql_invoice_search_perms"),
+        "organisation": (
+            "location.apps.LocationConfig",
+            "gql_query_health_facilities_perms",
+        ),
+        "claim": ("claim.apps.ClaimConfig", "gql_query_claims_perms"),
     }
+
+    @classmethod
+    def get_resource_read_perms(cls, resource):
+        config_path, attribute = cls.resource_permissions[resource]
+        try:
+            config = import_string(config_path)
+        except ImportError:
+            # The module behind the resource is not installed: nothing to subscribe to.
+            return []
+        return getattr(config, attribute, None) or []
 
     def create(self, validated_data):
         user = self.user or self.context["request"].user
@@ -79,7 +92,9 @@ class SubscriptionSerializer(BaseFHIRSerializer, RetrieveModelMixin):
                 self._error_while_saving % {"msg": f"Invalid resource ({resource})"}
             )
 
-        if not user.has_perms(self.resource_permissions[resource]):
+        perms = self.get_resource_read_perms(resource)
+        # An empty right list would let anybody in: refuse instead.
+        if not perms or not user.has_perms(perms):
             raise PermissionDenied(
                 detail=self._error_while_saving
                 % {"msg": f"You have no permissions to subscribe to {resource}"}
