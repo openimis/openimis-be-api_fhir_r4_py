@@ -145,9 +145,6 @@ class FHIRApiCoverageEligibilityRequestPermissions(FHIRApiPermissions):
     # POST performs the same eligibility lookup as GET, so it must require the same permission.
     permissions_get = rights.POLICY_ELIGIBILITY_VIEW
     permissions_post = rights.POLICY_ELIGIBILITY_VIEW
-    #permissions_put = []
-    #permissions_patch = []
-    #permissions_delete = []
 
 
 class FHIRApiCoverageRequestPermissions(FHIRApiPermissions):
@@ -172,10 +169,6 @@ class FHIRApiInsuranceOrganizationPermissions(FHIRApiPermissions):
     # module config data (not a mutable business record), and no destroy route exists
     # at all - there is no real mutation surface here to name a permission for.
     permissions_get = []
-    #permissions_post = []
-    #permissions_put = []
-    #permissions_patch = []
-    #permissions_delete = []
 
 
 class FHIRApiInsureePermissions(FHIRApiPermissions):
@@ -207,10 +200,6 @@ class FHIRApiConditionPermissions(FHIRApiPermissions):
     # Dead: no FHIR "Condition" resource (viewset/serializer/model) exists in this
     # module at all. This class is unused; kept only in case it's wired up later.
     permissions_get = []
-    #permissions_post = []
-    #permissions_put = []
-    #permissions_patch = []
-    #permissions_delete = []
 
 
 class FHIRApiActivityDefinitionPermissions(FHIRApiPermissions):

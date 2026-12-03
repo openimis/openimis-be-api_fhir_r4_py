@@ -11,6 +11,7 @@ from api_fhir_r4.mapping.subscriptionMapping import (
     SubscriptionStatusMapping,
 )
 from api_fhir_r4.models import Subscription
+from api_fhir_r4.subscriptions.endpointPolicy import EndpointNotAllowed, check_endpoint
 from api_fhir_r4.utils import TimeUtils
 
 
@@ -18,6 +19,7 @@ class SubscriptionConverter(BaseFHIRConverter):
     _error_unknown_imis_value = "Unknown imis `%(attr)s`: %(val)s"
     _error_invalid_attr = "Missing or invalid `%(attr)s` attribute"
     _error_forbidden_attr = "`%(attr)s` attribute forbidden"
+    _error_endpoint_not_allowed = "`channel.endpoint` not allowed: %(reason)s"
 
     @classmethod
     def to_fhir_obj(
@@ -211,10 +213,16 @@ class SubscriptionConverter(BaseFHIRConverter):
 
     @classmethod
     def _build_imis_channel_endpoint(cls, imis_subscription, fhir_subscription):
-        if fhir_subscription.channel.endpoint:
-            imis_subscription["endpoint"] = str(fhir_subscription.channel.endpoint)
-        else:
+        if not fhir_subscription.channel.endpoint:
             raise FHIRException(cls._error_invalid_attr % {"attr": "channel.endpoint"})
+        endpoint = str(fhir_subscription.channel.endpoint)
+        try:
+            check_endpoint(endpoint)
+        except EndpointNotAllowed as e:
+            raise FHIRException(
+                cls._error_endpoint_not_allowed % {"reason": e}
+            ) from e
+        imis_subscription["endpoint"] = endpoint
 
     @classmethod
     def _build_imis_channel_header(cls, imis_subscription, fhir_subscription):
