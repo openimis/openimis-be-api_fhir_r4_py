@@ -23,6 +23,11 @@ class ClaimVisitTypeMapping:
     )
 
     fhir_claim_visit_type_coding = {
+        "I": {
+            "system": SYSTEM,
+            "code": "I",
+            "display": "Insuree claim",
+        },
         "E": {
             "system": SYSTEM,
             "code": "E",
@@ -89,6 +94,7 @@ class ClaimResponseMapping(object):
         f"{GeneralConfiguration.get_system_base_url()}CodeSystem/claim-visit-type"
     )
     visit_type = {
+        "I": _("Insuree claim"),
         "E": _("Emergency"),
         "R": _("Referrals"),
         "O": _("Other"),
