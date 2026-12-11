@@ -12,7 +12,9 @@ from typing import Union, Dict, List, Any, TypeVar, Generic, Iterable
 
 import orjson
 
+from api_fhir_r4.configurations import R4SubscriptionConfig
 from api_fhir_r4.models import Subscription
+from api_fhir_r4.subscriptions.endpointPolicy import PublicOnlyResolver, check_endpoint
 
 NOTIFICATION_CONTENT_TYPE = TypeVar("NOTIFICATION_CONTENT_TYPE")  # FHIR INPUT
 CLIENT_ACCEPTABLE_CONTENT_TYPE = TypeVar(
@@ -54,7 +56,7 @@ class AbstractAsyncSubscriptionNotificationClient(
         self, content: NOTIFICATION_CONTENT_TYPE, subscribers: List[Subscription]
     ) -> Iterable[NOTIFICATION_OUTPUT_TYPE]:
         payload = self._normalize_payload(content)
-        async with aiohttp.ClientSession() as session:
+        async with self._client_session() as session:
             tasks = []
             for sub in subscribers:
                 task = asyncio.ensure_future(
@@ -63,6 +65,15 @@ class AbstractAsyncSubscriptionNotificationClient(
                 tasks.append(task)
             result = await asyncio.gather(*tasks)
             return result
+
+    @staticmethod
+    def _client_session():
+        return aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(resolver=PublicOnlyResolver()),
+            timeout=aiohttp.ClientTimeout(
+                total=R4SubscriptionConfig.get_fhir_sub_notification_timeout()
+            ),
+        )
 
     @abstractmethod
     def _normalize_payload(
@@ -119,6 +130,7 @@ class RestSubscriptionNotificationClient(
         client_session: aiohttp.ClientSession,
     ) -> NOTIFICATION_OUTPUT_TYPE:
         try:
+            check_endpoint(subscriber.endpoint, resolve=False)
             post_args = self._post_args(content.decode("utf-8"), subscriber)
             async with client_session.post(**post_args) as post:
                 response = await post.json()
@@ -170,4 +182,5 @@ class RestSubscriptionNotificationClient(
             "headers": {**self._base_headers, **subscriber_headers},
             "url": subscriber.endpoint,
             "data": content,
+            "allow_redirects": False,
         }
