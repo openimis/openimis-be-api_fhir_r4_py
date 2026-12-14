@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.db.models import QuerySet
 from typing import Dict, Callable, Any
@@ -60,6 +61,48 @@ class QuerysetApproximateDateFilter(QuerysetFilterABC):
         return queryset.filter(**{f"{self.field}__range": (value_start, value_end)})
 
 
+class QuerysetStringContainsFilter(QuerysetFilterABC):
+    def apply_filter(self, queryset):
+        return queryset.filter(**{f"{self.field}__icontains": self.value})
+
+
+class QuerysetStringExactFilter(QuerysetFilterABC):
+    def apply_filter(self, queryset):
+        return queryset.filter(**{f"{self.field}__iexact": self.value})
+
+
+class QuerysetStringStartsWithFilter(QuerysetFilterABC):
+    def apply_filter(self, queryset):
+        return queryset.filter(**{f"{self.field}__istartswith": self.value})
+
+
+class QuerysetInFilter(QuerysetFilterABC):
+    def apply_filter(self, queryset):
+        return queryset.filter(**{f"{self.field}__in": self.value})
+
+
+class QuerysetNotInFilter(QuerysetFilterABC):
+    def apply_filter(self, queryset):
+        return queryset.exclude(**{f"{self.field}__in": self.value})
+
+
+_NUMERIC_COMPARISON_FILTERS: Dict[str, Callable[[str, Any], QuerysetFilterABC]] = {
+    "eq": lambda field, value: QuerysetEqualFilter(field, value),
+    "ne": lambda field, value: QuerysetNotEqualFilter(field, value),
+    "gt": lambda field, value: QuerysetGreaterThanFilter(field, value),
+    "lt": lambda field, value: QuerysetLesserThanFilter(field, value),
+    "ge": lambda field, value: QuerysetGreaterThanEqualFilter(field, value),
+    "le": lambda field, value: QuerysetLesserThanEqualFilter(field, value),
+}
+
+_DATE_COMPARISON_FILTERS: Dict[str, Callable[[str, Any], QuerysetFilterABC]] = {
+    **_NUMERIC_COMPARISON_FILTERS,
+    "sa": lambda field, value: QuerysetGreaterThanEqualFilter(field, value),
+    "eb": lambda field, value: QuerysetLesserThanEqualFilter(field, value),
+    "ap": lambda field, value: QuerysetApproximateDateFilter(field, value),
+}
+
+
 class QuerysetParameterABC(ABC):
     def __init__(self, output_parameter):
         self.output_parameter = output_parameter
@@ -75,9 +118,9 @@ class QuerysetParameterABC(ABC):
         @return: {prefix: lambda creating filter} map
         """
 
-    def build_filter(self, request_parameter_value):
-        modifier, value = self._get_prefix_and_value(request_parameter_value)
-        return self._get_prefix_filter_mapping()[modifier if modifier else "eq"](
+    def build_filter(self, request_parameter_value, modifier=None):
+        prefix, value = self._get_prefix_and_value(request_parameter_value)
+        return self._get_prefix_filter_mapping()[prefix if prefix else "eq"](
             self.output_parameter, value
         )
 
@@ -105,23 +148,104 @@ class QuerysetParameterABC(ABC):
 
 class QuerysetLastUpdatedParameter(QuerysetParameterABC):
     def _get_prefix_filter_mapping(self):
-        return {
-            "eq": lambda field, value: QuerysetEqualFilter(field, value),
-            "ne": lambda field, value: QuerysetNotEqualFilter(field, value),
-            "gt": lambda field, value: QuerysetGreaterThanFilter(field, value),
-            "lt": lambda field, value: QuerysetLesserThanFilter(field, value),
-            "ge": lambda field, value: QuerysetGreaterThanEqualFilter(field, value),
-            "le": lambda field, value: QuerysetLesserThanEqualFilter(field, value),
-            "sa": lambda field, value: QuerysetGreaterThanEqualFilter(field, value),
-            "eb": lambda field, value: QuerysetLesserThanEqualFilter(field, value),
-            "ap": lambda field, value: QuerysetApproximateDateFilter(field, value),
-        }
+        return dict(_DATE_COMPARISON_FILTERS)
 
     def _parse_value(self, value):
         try:
             return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
         except Exception:
             raise ValueError("{request_parameter} value is not a valid datetime")
+
+
+class QuerysetDateParameter(QuerysetParameterABC):
+    """FHIR date/datetime search parameter supporting comparison prefixes."""
+
+    _FORMATS = ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d")
+
+    def _get_prefix_filter_mapping(self):
+        return dict(_DATE_COMPARISON_FILTERS)
+
+    def _parse_value(self, value):
+        for fmt in self._FORMATS:
+            try:
+                return datetime.strptime(value, fmt)
+            except Exception:
+                continue
+        raise ValueError("{request_parameter} value is not a valid date or datetime")
+
+
+class QuerysetNumberParameter(QuerysetParameterABC):
+    """FHIR number search parameter supporting comparison prefixes."""
+
+    def _get_prefix_filter_mapping(self):
+        return dict(_NUMERIC_COMPARISON_FILTERS)
+
+    def _parse_value(self, value):
+        try:
+            parsed = Decimal(value)
+        except (InvalidOperation, TypeError):
+            raise ValueError("{request_parameter} value is not a valid number")
+        if not parsed.is_finite():
+            raise ValueError("{request_parameter} value is not a valid number")
+        return parsed
+
+
+class QuerysetStringParameter(QuerysetParameterABC):
+    """FHIR string search parameter supporting default prefix match and :exact/:contains modifiers."""
+
+    _MODIFIER_FILTERS = {
+        None: QuerysetStringStartsWithFilter,
+        "exact": QuerysetStringExactFilter,
+        "contains": QuerysetStringContainsFilter,
+    }
+
+    def _get_prefix_filter_mapping(self):
+        return {}
+
+    def build_filter(self, request_parameter_value, modifier=None):
+        if modifier not in self._MODIFIER_FILTERS:
+            raise ValueError(
+                f"{{request_parameter}} does not support modifier ':{modifier}'"
+            )
+        filter_cls = self._MODIFIER_FILTERS[modifier]
+        return filter_cls(self.output_parameter, self._parse_value(request_parameter_value))
+
+
+class QuerysetTokenParameter(QuerysetParameterABC):
+    """FHIR token search parameter supporting eq/ne and comma-separated OR lists."""
+
+    def _get_prefix_filter_mapping(self):
+        return {
+            "eq": lambda field, value: (
+                QuerysetInFilter(field, value)
+                if isinstance(value, list)
+                else QuerysetEqualFilter(field, value)
+            ),
+            "ne": lambda field, value: (
+                QuerysetNotInFilter(field, value)
+                if isinstance(value, list)
+                else QuerysetNotEqualFilter(field, value)
+            ),
+        }
+
+    def _parse_value(self, value):
+        if "," in value:
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+
+class QuerysetReferenceParameter(QuerysetTokenParameter):
+    """FHIR reference search parameter accepting '<id>' or '<ResourceType>/<id>'."""
+
+    @staticmethod
+    def _extract_id(reference):
+        return reference.strip().rsplit("/", 1)[-1]
+
+    def _parse_value(self, value):
+        parsed = super()._parse_value(value)
+        if isinstance(parsed, list):
+            return [self._extract_id(item) for item in parsed]
+        return self._extract_id(parsed)
 
 
 class RequestParameterFilterABC(ABC):
@@ -138,26 +262,37 @@ class RequestParameterFilterABC(ABC):
 
     def filter_queryset(self, queryset):
         parameter_mapping = self._get_parameter_mapping()
-        accepted_parameters = parameter_mapping.keys()
-        request_parameters = {
-            parameter: self.request.GET[parameter]
-            for parameter in accepted_parameters
-            if parameter in self.request.GET
-        }
-
         output_queryset = queryset
-        for request_parameter in request_parameters:
-            output_parameter = parameter_mapping[request_parameter]()
+
+        for raw_parameter in self.request.GET:
+            param_name, _, modifier = raw_parameter.partition(":")
+            if param_name not in parameter_mapping:
+                continue
+            output_parameter = parameter_mapping[param_name]()
+            raw_value = self.request.GET[raw_parameter]
             try:
-                output_queryset = output_parameter.build_filter(
-                    self.request.GET[request_parameter]
-                ).apply_filter(output_queryset)
+                if modifier:
+                    built_filter = output_parameter.build_filter(raw_value, modifier=modifier)
+                else:
+                    built_filter = output_parameter.build_filter(raw_value)
+                output_queryset = built_filter.apply_filter(output_queryset)
             except ValueError as parsingError:
                 raise ValueError(
-                    str(parsingError).format(**{"request_parameter": request_parameter})
+                    str(parsingError).format(**{"request_parameter": raw_parameter})
                 )
 
         return output_queryset
+
+
+class GenericRequestParameterFilter(RequestParameterFilterABC):
+    """Configurable request parameter filter accepting a declarative parameter mapping."""
+
+    def __init__(self, request, parameter_mapping):
+        super().__init__(request)
+        self._parameter_mapping = parameter_mapping
+
+    def _get_parameter_mapping(self):
+        return self._parameter_mapping
 
 
 class ValidityFromRequestParameterFilter(RequestParameterFilterABC):
