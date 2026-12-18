@@ -1,5 +1,6 @@
 import logging
 
+from django.db.models import Q
 from rest_framework.request import Request
 
 from api_fhir_r4.mixins import (
@@ -20,6 +21,11 @@ from api_fhir_r4.serializers import (
     EnrolmentOfficerPractitionerRoleSerializer,
 )
 from api_fhir_r4.views.fhir.base import BaseMultiserializerFHIRView
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    logical_id,
+    reference,
+)
 from api_fhir_r4.views.filters import ValidityFromRequestParameterFilter
 from core.models.user import ClaimAdmin
 from core.models import Officer
@@ -29,12 +35,25 @@ logger = logging.getLogger(__name__)
 
 
 class PractitionerRoleViewSet(
+    ResourceSearchMixin,
     BaseMultiserializerFHIRView,
     modelViewset.MultiSerializerModelViewSet,
     MultiIdentifierRetrieveManySerializersMixin,
     MultiIdentifierRetrieverMixin,
 ):
+    search_parameters = {
+        "_id": logical_id(),
+        "practitioner": reference("Practitioner", uuid_field="uuid"),
+        "organization": reference("Organization", uuid_field="health_facility__uuid"),
+        "location": reference("Location", uuid_field="location__uuid"),
+    }
+
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
+
+    def get_search_parameters(self, queryset):
+        absent = reference("Resource", predicate=lambda value: Q(pk__in=[]))
+        unsupported = "location" if queryset.model is ClaimAdmin else "organization"
+        return {**self.search_parameters, unsupported: absent}
 
     @property
     def serializers(self):

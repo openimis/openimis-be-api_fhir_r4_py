@@ -13,45 +13,52 @@ from api_fhir_r4.model_retrievers import (
 from api_fhir_r4.permissions import FHIRApiClaimPermissions
 from api_fhir_r4.serializers import ClaimSerializer
 from api_fhir_r4.views.fhir.base import BaseFHIRView
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    date_search,
+    identifier,
+    logical_id,
+    reference,
+)
 from api_fhir_r4.views.filters import ValidityFromRequestParameterFilter
 from claim.models import Claim, ClaimItem, ClaimService
-from insuree.models import Insuree, InsureePolicy
+from insuree.models import InsureePolicy
 
 
 class ClaimViewSet(
+    ResourceSearchMixin,
     BaseFHIRView, MultiIdentifierRetrieverMixin, ListModelMixin, GenericViewSet
 ):
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
     serializer_class = ClaimSerializer
     permission_classes = (FHIRApiClaimPermissions,)
 
+    search_parameters = {
+        "_id": logical_id(),
+        "identifier": identifier("code"),
+        "patient": reference("Patient", uuid_field="insuree__uuid"),
+        "provider": reference("Organization", uuid_field="health_facility__uuid"),
+        "created": date_search("date_claimed"),
+    }
+
     def list(self, request, *args, **kwargs):
-        queryset = self.get_queryset()
+        queryset = self.filter_queryset(self.get_queryset())
         refDate = request.GET.get("refDate")
-        identifier = request.GET.get("identifier")
-        patient = request.GET.get("patient")
         contained = bool(request.GET.get("contained"))
 
-        if identifier is not None:
-            return self.retrieve(request, *args, **{**kwargs, "identifier": identifier})
-        else:
-            queryset = queryset.filter(validity_to__isnull=True).order_by(
-                "validity_from"
-            )
-            if refDate is not None:
-                try:
-                    date_from = datetime.datetime.strptime(refDate, "%Y-%m-%d").date()
-                    queryset = queryset.filter(validity_from__gte=date_from)
-                except ValueError:
-                    raise ValidationError(
-                        {
-                            "refDate": 'Invalid date format, should be in "%Y-%m-%d" format'
-                        }
-                    )
-
-            if patient is not None:
-                for_patient = Insuree.objects.get(uuid=patient)
-                queryset = queryset.filter(insuree=for_patient)
+        queryset = queryset.filter(validity_to__isnull=True).order_by(
+            "validity_from"
+        )
+        if refDate is not None:
+            try:
+                date_from = datetime.datetime.strptime(refDate, "%Y-%m-%d").date()
+                queryset = queryset.filter(validity_from__gte=date_from)
+            except ValueError:
+                raise ValidationError(
+                    {
+                        "refDate": 'Invalid date format, should be in "%Y-%m-%d" format'
+                    }
+                )
 
         serializer = ClaimSerializer(
             self.paginate_queryset(queryset),

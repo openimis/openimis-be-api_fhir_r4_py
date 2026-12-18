@@ -39,6 +39,7 @@ class ContractConverter(BaseFHIRConverter, ReferenceConverterMixin):
         cls, imis_policy, reference_type=ReferenceConverterMixin.UUID_REFERENCE_TYPE
     ):
         fhir_contract = Contract.construct()
+        fhir_contract.id = str(imis_policy.uuid)
         cls.build_contract_identifier(fhir_contract, imis_policy)
         cls.build_contract_author(fhir_contract, imis_policy, reference_type)
         cls.build_contract_subject(fhir_contract, imis_policy, reference_type)

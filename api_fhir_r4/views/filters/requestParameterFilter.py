@@ -68,7 +68,7 @@ class QuerysetStringContainsFilter(QuerysetFilterABC):
 
 class QuerysetStringExactFilter(QuerysetFilterABC):
     def apply_filter(self, queryset):
-        return queryset.filter(**{f"{self.field}__iexact": self.value})
+        return queryset.filter(**{f"{self.field}__exact": self.value})
 
 
 class QuerysetStringStartsWithFilter(QuerysetFilterABC):
@@ -269,16 +269,18 @@ class RequestParameterFilterABC(ABC):
             if param_name not in parameter_mapping:
                 continue
             output_parameter = parameter_mapping[param_name]()
-            raw_value = self.request.GET[raw_parameter]
             try:
-                if modifier:
-                    built_filter = output_parameter.build_filter(raw_value, modifier=modifier)
-                else:
-                    built_filter = output_parameter.build_filter(raw_value)
-                output_queryset = built_filter.apply_filter(output_queryset)
+                for raw_value in self.request.GET.getlist(raw_parameter):
+                    if not raw_value:
+                        continue
+                    if modifier:
+                        built_filter = output_parameter.build_filter(raw_value, modifier=modifier)
+                    else:
+                        built_filter = output_parameter.build_filter(raw_value)
+                    output_queryset = built_filter.apply_filter(output_queryset)
             except ValueError as parsingError:
                 raise ValueError(
-                    str(parsingError).format(**{"request_parameter": raw_parameter})
+                    str(parsingError).replace("{request_parameter}", raw_parameter)
                 )
 
         return output_queryset

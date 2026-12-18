@@ -20,6 +20,7 @@ class CommunicationRequestConverter(BaseFHIRConverter, ReferenceConverterMixin):
         cls, imis_claim, reference_type=ReferenceConverterMixin.UUID_REFERENCE_TYPE
     ):
         fhir_communication_request = CommunicationRequest.construct()
+        cls.build_fhir_pk(fhir_communication_request, imis_claim, reference_type)
         fhir_communication_request.status = "active"
         cls.build_fhir_status(fhir_communication_request, imis_claim)
         cls.build_fhir_status_reason(fhir_communication_request, imis_claim)

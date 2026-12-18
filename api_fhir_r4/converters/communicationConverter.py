@@ -25,6 +25,7 @@ class CommunicationConverter(BaseFHIRConverter, ReferenceConverterMixin):
         fhir_communication = {}
         cls.build_fhir_status(fhir_communication)
         fhir_communication = Communication(**fhir_communication)
+        cls.build_fhir_pk(fhir_communication, imis_feedback, reference_type)
         cls.build_fhir_identifiers(fhir_communication, imis_feedback)
         cls.build_fhir_subject(fhir_communication, imis_feedback, reference_type)
         cls.build_fhir_about(fhir_communication, imis_feedback, reference_type)

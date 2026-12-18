@@ -19,6 +19,18 @@ from insuree.models import Insuree
 from invoice.models import Invoice
 
 
+INVOICE_STATUS = {
+    Invoice.Status.DRAFT: "draft",
+    Invoice.Status.VALIDATED: "issued",
+    Invoice.Status.PAID: "balanced",
+    Invoice.Status.CANCELLED: "cancelled",
+    Invoice.Status.DELETED: "entered-in-error",
+    Invoice.Status.SUSPENDED: "issued",
+    Invoice.Status.UNPAID: "issued",
+    Invoice.Status.RECONCILIATED: "balanced",
+}
+
+
 class GenericInvoiceConverter(BaseFHIRConverter, ReferenceConverterMixin):
     @classmethod
     def to_imis_obj(cls, data, audit_user_id):
@@ -28,7 +40,7 @@ class GenericInvoiceConverter(BaseFHIRConverter, ReferenceConverterMixin):
     def to_fhir_obj(
         cls, imis_invoice, reference_type=ReferenceConverterMixin.UUID_REFERENCE_TYPE
     ):
-        fhir_invoice = {"status": "active"}
+        fhir_invoice = {"status": INVOICE_STATUS[imis_invoice.status]}
         fhir_invoice = FHIRInvoice(**fhir_invoice)
         cls.build_fhir_identifiers(fhir_invoice, imis_invoice)
         cls.build_fhir_pk(fhir_invoice, imis_invoice, reference_type)

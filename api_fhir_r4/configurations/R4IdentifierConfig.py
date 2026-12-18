@@ -17,6 +17,10 @@ class R4IdentifierConfig(IdentifierConfiguration):
         )
 
     @classmethod
+    def get_insuree_identifier_system(cls):
+        return cls.get_config_attribute("R4_fhir_identifier_type_config").get("insuree_identifier_system")
+
+    @classmethod
     def get_fhir_acsn_type_code(cls):
         return cls.get_config_attribute("R4_fhir_identifier_type_config").get(
             "fhir_code_for_imis_db_id_type", "ACSN"
