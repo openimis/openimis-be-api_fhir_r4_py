@@ -31,7 +31,7 @@ class CommunicationViewSet(
         "identifier": identifier(),
         "_id": logical_id(),
         "patient": reference("Patient", uuid_field="claim__insuree__uuid"),
-        "status": tokens(lambda value: Q() if value == "completed" else Q(pk__in=[])),
+        "status": tokens(lambda value: Q(pk__isnull=False) if value == "completed" else Q(pk__in=[])),
     }
 
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]

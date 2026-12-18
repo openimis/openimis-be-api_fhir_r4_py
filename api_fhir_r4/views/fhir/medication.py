@@ -30,7 +30,10 @@ class MedicationViewSet(
     search_parameters = {
         "identifier": identifier("code"),
         "_id": logical_id(),
-        "code": tokens(lambda value: Q(code=value), system=MedicationConverter.medical_item_system),
+        "code": tokens(
+            lambda value: Q(code__isnull=False) if value is None else Q(code=value),
+            system=MedicationConverter.medical_item_system,
+        ),
     }
 
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
