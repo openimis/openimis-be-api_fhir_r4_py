@@ -1,3 +1,4 @@
+from django.db.models import OuterRef, Subquery
 from rest_framework import viewsets
 
 from api_fhir_r4.mixins import MultiIdentifierRetrieverMixin, MultiIdentifierUpdateMixin
@@ -9,10 +10,21 @@ from api_fhir_r4.paymentNotice import PaymentNoticeSerializer
 from api_fhir_r4.permissions import FHIRApiPaymentPermissions
 from api_fhir_r4.views.fhir.base import BaseFHIRView
 from api_fhir_r4.views.filters import DateUpdatedRequestParameterFilter
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    coded,
+    date_search,
+    identifier,
+    logical_id,
+    reference,
+)
+from api_fhir_r4.paymentNotice.mapping import PaymentNoticePaymentStatusMapping
+from invoice.models import DetailPaymentInvoice
 from invoice.models import PaymentInvoice
 
 
 class PaymentNoticeViewSet(
+    ResourceSearchMixin,
     BaseFHIRView,
     MultiIdentifierRetrieverMixin,
     MultiIdentifierUpdateMixin,
@@ -22,13 +34,20 @@ class PaymentNoticeViewSet(
     serializer_class = PaymentNoticeSerializer
     permission_classes = (FHIRApiPaymentPermissions,)
 
+    search_parameters = {
+        "identifier": identifier(uuid_fields=("id",)),
+        "_id": logical_id("id"),
+        "request": reference("Invoice", text_field="request_id"),
+        "created": date_search("date_created", timestamp=True),
+        "payment-status": coded(
+            "reconciliation_status",
+            PaymentNoticePaymentStatusMapping.to_fhir_status,
+            system="http://terminology.hl7.org/CodeSystem/paymentstatus",
+        ),
+    }
+
     def list(self, request, *args, **kwargs):
-        queryset = self.get_queryset()
-        identifier = request.GET.get("identifier")
-        if identifier:
-            return self.retrieve(request, *args, **{**kwargs, "identifier": identifier})
-        else:
-            queryset = queryset.filter(is_deleted=False)
+        queryset = self.filter_queryset(self.get_queryset())
         serializer = PaymentNoticeSerializer(
             self.paginate_queryset(queryset), many=True, user=request.user
         )
@@ -39,7 +58,8 @@ class PaymentNoticeViewSet(
         return response
 
     def get_queryset(self):
-        queryset = PaymentInvoice.get_queryset(None, self.request.user).order_by(
-            "date_created"
-        )
+        payment_detail = DetailPaymentInvoice.objects.filter(payment_id=OuterRef("pk")).order_by("-pk")
+        queryset = PaymentInvoice.get_queryset(None, self.request.user).annotate(
+            request_id=Subquery(payment_detail.values("subject_id")[:1]),
+        ).order_by("date_created")
         return DateUpdatedRequestParameterFilter(self.request).filter_queryset(queryset)

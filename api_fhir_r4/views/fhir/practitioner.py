@@ -20,6 +20,12 @@ from api_fhir_r4.serializers import (
     EnrolmentOfficerPractitionerSerializer,
 )
 from api_fhir_r4.views.fhir.base import BaseMultiserializerFHIRView
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    identifier,
+    logical_id,
+    string,
+)
 from api_fhir_r4.views.filters import ValidityFromRequestParameterFilter
 from core.models.user import ClaimAdmin
 from core.models import Officer
@@ -29,11 +35,18 @@ logger = logging.getLogger(__name__)
 
 
 class PractitionerViewSet(
+    ResourceSearchMixin,
     BaseMultiserializerFHIRView,
     modelViewset.MultiSerializerModelViewSet,
     MultiIdentifierRetrieveManySerializersMixin,
     MultiIdentifierRetrieverMixin,
 ):
+    search_parameters = {
+        "_id": logical_id(),
+        "identifier": identifier("code"),
+        "name": string("last_name", "other_names"),
+    }
+
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
 
     lookup_field = "identifier"

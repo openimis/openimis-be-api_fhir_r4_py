@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework.request import Request
 from django.utils.functional import cached_property
 
@@ -15,12 +16,17 @@ from api_fhir_r4.multiserializer import modelViewset
 from api_fhir_r4.permissions import FHIRApiInvoicePermissions, FHIRApiBillPermissions
 from api_fhir_r4.serializers import InvoiceSerializer, BillSerializer
 from api_fhir_r4.views.fhir.base import BaseMultiserializerFHIRView
+from api_fhir_r4.converters.invoiceConverter import INVOICE_STATUS
 from api_fhir_r4.views.filters import DateUpdatedRequestParameterFilter
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin, coded, date_search, identifier, logical_id, references
+)
 from invoice.models import Bill
 from invoice.models import Invoice
 
 
 class InvoiceViewSet(
+    ResourceSearchMixin,
     BaseMultiserializerFHIRView,
     modelViewset.MultiSerializerModelViewSet,
     MultiIdentifierRetrieveManySerializersMixin,
@@ -32,6 +38,21 @@ class InvoiceViewSet(
         CodeIdentifierModelRetriever,
     ]
     lookup_field = "identifier"
+    search_parameters = {
+        "_id": logical_id("id"),
+        "identifier": identifier("code", uuid_fields=("id",)),
+        "date": date_search("date_invoice"),
+        "status": coded("status", INVOICE_STATUS),
+        "recipient": references({
+            "Patient": lambda value: Q(thirdparty_id=value, thirdparty_type__model="insuree"),
+            "Organization": lambda value: Q(thirdparty_id=value) & ~Q(thirdparty_type__model="insuree"),
+        }),
+    }
+
+    def get_search_parameters(self, queryset):
+        if queryset.model is Bill:
+            return {**self.search_parameters, "date": date_search("date_bill")}
+        return self.search_parameters
 
     @cached_property
     def serializers(self):

@@ -116,8 +116,4 @@ class PaymentNoticeToFhirConverter(BaseFHIRConverter, ReferenceConverterMixin):
 
     @classmethod
     def _fetch_invoice_related_to_payment(cls, imis_payment):
-        imis_invoices = imis_payment.invoice_payments.all()
-        imis_invoice = None
-        for invoice in imis_invoices:
-            imis_invoice = invoice
-        return imis_invoice
+        return imis_payment.invoice_payments.order_by("-pk").first()

@@ -8,6 +8,7 @@ from rest_framework.routers import DefaultRouter
 from openIMIS.openimisapps import openimis_apps
 
 from api_fhir_r4.views import LoginView, fhir as fhir_viewsets
+from api_fhir_r4.views.fhir.capabilities import metadata
 
 imis_modules = openimis_apps()
 
@@ -179,6 +180,8 @@ if "invoice" in imis_modules:
     )
 
 urlpatterns = [
+    path("metadata", metadata, {"router": router}, name="fhir-metadata"),
+    path("metadata/", metadata, {"router": router}),
     path("", include(router.urls)),
     path("docs/", SpectacularAPIView.as_view(), name="docs"),
     path(

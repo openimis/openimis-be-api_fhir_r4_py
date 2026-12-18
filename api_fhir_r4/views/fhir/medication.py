@@ -8,27 +8,38 @@ from api_fhir_r4.model_retrievers import (
 from api_fhir_r4.permissions import FHIRApiMedicationPermissions
 from api_fhir_r4.serializers import MedicationSerializer
 from api_fhir_r4.views.fhir.base import BaseFHIRView
+from django.db.models import Q
+from api_fhir_r4.converters.medicationConverter import MedicationConverter
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    identifier,
+    logical_id,
+    tokens,
+)
 from api_fhir_r4.views.filters import ValidityFromRequestParameterFilter
 from medical.models import Item
 
 
 class MedicationViewSet(
+    ResourceSearchMixin,
     BaseFHIRView,
     MultiIdentifierRetrieverMixin,
     MultiIdentifierUpdateMixin,
     viewsets.ModelViewSet,
 ):
+    search_parameters = {
+        "identifier": identifier("code"),
+        "_id": logical_id(),
+        "code": tokens(lambda value: Q(code=value), system=MedicationConverter.medical_item_system),
+    }
+
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
     serializer_class = MedicationSerializer
     permission_classes = (FHIRApiMedicationPermissions,)
 
     def list(self, request, *args, **kwargs):
-        queryset = self.get_queryset()
-        identifier = request.GET.get("identifier")
-        if identifier:
-            return self.retrieve(request, *args, **{**kwargs, "identifier": identifier})
-        else:
-            queryset = queryset.filter(validity_to__isnull=True)
+        queryset = self.filter_queryset(self.get_queryset())
+        queryset = queryset.filter(validity_to__isnull=True)
         serializer = MedicationSerializer(
             self.paginate_queryset(queryset), many=True, user=request.user
         )

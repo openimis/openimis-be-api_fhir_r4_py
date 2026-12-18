@@ -1,6 +1,7 @@
 from claim.models import Feedback, ClaimItem, ClaimService, Claim
 from core.models.user import ClaimAdmin
 from django.db.models import Subquery
+from django.utils import timezone
 from medical.models import Item, Service
 import core
 from api_fhir_r4.configurations import GeneralConfiguration, R4ClaimConfig
@@ -26,7 +27,7 @@ from fhir.resources.R4B.claimresponse import (
 )
 from fhir.resources.R4B.reference import Reference
 from fhir.resources.R4B.extension import Extension
-from api_fhir_r4.utils import TimeUtils, FhirUtils
+from api_fhir_r4.utils import FhirUtils
 
 
 class ClaimResponseConverter(BaseFHIRConverter):
@@ -37,7 +38,7 @@ class ClaimResponseConverter(BaseFHIRConverter):
     ):
         # Dict
         fhir_claim_response = {}
-        fhir_claim_response["created"] = TimeUtils.date().isoformat()
+        fhir_claim_response["created"] = cls.response_created(imis_claim).isoformat()
         cls.build_fhir_status(fhir_claim_response, imis_claim)
         cls.build_fhir_outcome(fhir_claim_response, imis_claim)
         cls.build_fhir_use(fhir_claim_response)
@@ -57,6 +58,16 @@ class ClaimResponseConverter(BaseFHIRConverter):
         cls.build_fhir_request(fhir_claim_response, imis_claim, reference_type)
 
         return fhir_claim_response
+
+    @staticmethod
+    def response_created(imis_claim):
+        if imis_claim.date_processed:
+            return imis_claim.date_processed
+        if imis_claim.validity_from is None:
+            return imis_claim.date_claimed
+        if timezone.is_aware(imis_claim.validity_from):
+            return timezone.localdate(imis_claim.validity_from)
+        return imis_claim.validity_from.date()
 
     @classmethod
     def to_imis_obj(cls, fhir_claim_response, audit_user_id):

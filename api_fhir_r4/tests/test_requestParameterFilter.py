@@ -59,7 +59,7 @@ class RequestParameterFilterTests(unittest.TestCase):
 
         req_exact = self.factory.get("/fhir/Patient", {"name:exact": "Das"})
         GenericRequestParameterFilter(req_exact, mapping).filter_queryset(self.queryset)
-        self.queryset.filter.assert_called_with(last_name__iexact="Das")
+        self.queryset.filter.assert_called_with(last_name__exact="Das")
 
         req_contains = self.factory.get("/fhir/Patient", {"name:contains": "as"})
         GenericRequestParameterFilter(req_contains, mapping).filter_queryset(self.queryset)

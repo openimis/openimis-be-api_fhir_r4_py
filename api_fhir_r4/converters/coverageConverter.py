@@ -19,6 +19,7 @@ class CoverageConverter(BaseFHIRConverter, ReferenceConverterMixin):
         cls, imis_policy, reference_type=ReferenceConverterMixin.UUID_REFERENCE_TYPE
     ):
         fhir_coverage = Coverage.construct()
+        fhir_coverage.id = str(imis_policy.uuid)
         cls.build_coverage_status(fhir_coverage, imis_policy)
         cls.build_coverage_identifier(fhir_coverage, imis_policy)
         cls.build_coverage_policy_holder(fhir_coverage, imis_policy)

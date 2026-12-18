@@ -8,30 +8,44 @@ from api_fhir_r4.model_retrievers import (
 from api_fhir_r4.permissions import FHIRApiLocationPermissions
 from api_fhir_r4.serializers import LocationSerializer, LocationSiteSerializer
 from api_fhir_r4.views.fhir.base import BaseFHIRView
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    identifier,
+    logical_id,
+    reference,
+    string,
+)
 from api_fhir_r4.views.filters import ValidityFromRequestParameterFilter
 from location.models import HealthFacility, Location
 
 
 class LocationViewSet(
+    ResourceSearchMixin,
     BaseFHIRView,
     MultiIdentifierRetrieverMixin,
     viewsets.ModelViewSet,
     MultiIdentifierUpdateMixin,
 ):
+    search_parameters = {
+        "_id": logical_id(),
+        "identifier": identifier("code"),
+        "name": string("name"),
+        "partof": reference("Location", uuid_field="parent__uuid"),
+    }
+
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
     serializer_class = LocationSerializer
     permission_classes = (FHIRApiLocationPermissions,)
 
+    def get_search_parameters(self, queryset):
+        if queryset.model is HealthFacility:
+            return {**self.search_parameters, "partof": reference("Location", uuid_field="location__uuid")}
+        return self.search_parameters
+
     def list(self, request, *args, **kwargs):
-        identifier = request.GET.get("identifier")
         physical_type = request.GET.get("physicalType")
-        queryset = self.get_queryset(physical_type)
-        if identifier:
-            return self.retrieve(request, *args, **{**kwargs, "identifier": identifier})
-        else:
-            queryset = queryset.filter(validity_to__isnull=True).order_by(
-                "validity_from"
-            )
+        queryset = self.filter_queryset(self.get_queryset(physical_type))
+        queryset = queryset.filter(validity_to__isnull=True).order_by("validity_from")
         if physical_type and physical_type == "si":
             self.serializer_class = LocationSiteSerializer
             serializer = LocationSiteSerializer(

@@ -1,5 +1,5 @@
 import logging
-from collections import defaultdict, OrderedDict
+from collections import defaultdict
 from datetime import datetime as py_datetime
 from django.db.models import Q
 from django.http import Http404
@@ -25,6 +25,11 @@ from api_fhir_r4.permissions import (
     FHIRApiInsuranceOrganizationPermissions,
 )
 from api_fhir_r4.views.fhir.base import BaseMultiserializerFHIRView
+from api_fhir_r4.views.filters.resource_search import (
+    apply_resource_search, identifier, logical_id, split_search_values, string,
+)
+from rest_framework.exceptions import ValidationError
+from django.utils.translation import gettext as _
 from api_fhir_r4.serializers import (
     PolicyHolderOrganisationSerializer,
     HealthFacilityOrganisationSerializer,
@@ -54,6 +59,11 @@ class OrganisationViewSet(
     ]
 
     lookup_field = "identifier"
+    search_parameters = {
+        "_id": logical_id(),
+        "identifier": identifier("code"),
+        "name": string("name"),
+    }
 
     @property
     def serializers(self):
@@ -123,33 +133,19 @@ class OrganisationViewSet(
         self._validate_list_model_request()
         filtered_querysets = {}  # {serialzer: qs}
 
-        for serializer, (qs, _, _) in self.get_eligible_serializers_iterator():
-            next_serializer_data = self.filter_queryset(qs)
-            model = next_serializer_data.model
-            filtered_querysets[model, serializer] = next_serializer_data
-
-        # if insurance organisation queryset is empty - take the default one
-        if resource_type is None or resource_type == "ins":
-            if (
-                ModuleConfiguration,
-                InsuranceOrganizationSerializer,
-            ) in filtered_querysets:
-                if (
-                    len(
-                        filtered_querysets[
-                            ModuleConfiguration, InsuranceOrganizationSerializer
-                        ]
-                    )
-                    == 0
-                ):
-                    filtered_querysets[
-                        ModuleConfiguration, InsuranceOrganizationSerializer
-                    ] = [DEFAULT_CFG["R4_fhir_insurance_organisation_config"]]
-                else:
-                    # save in 'filtered_queryset' values from module db config to have good value in 'total_count'
-                    filtered_querysets[
-                        ModuleConfiguration, InsuranceOrganizationSerializer
-                    ] = self._get_insurance_organisations_as_list()
+        for serializer, (queryset, _, _) in self.get_eligible_serializers_iterator():
+            queryset = self.filter_queryset(queryset)
+            model = queryset.model
+            if model is ModuleConfiguration:
+                if resource_type in (None, "ins"):
+                    filtered_querysets[dict, serializer] = [
+                        insurer for insurer in self._insurance_search_records(queryset)
+                        if self._matches_insurance_search(insurer)
+                    ]
+            else:
+                filtered_querysets[model, serializer] = apply_resource_search(
+                    request, queryset, self.get_search_parameters(queryset)
+                )
 
         page = self.paginate_queryset(list(chain(*filtered_querysets.values())))
         data = self.__dispatch_page_data(page)
@@ -212,14 +208,38 @@ class OrganisationViewSet(
 
         return Response(retrieved[0])
 
-    def _get_insurance_organisations_as_list(self):
-        data = []
-        module_config = self._io_queryset()[0]._cfg
-        if "insurer_organisation" in module_config:
-            insurer_organisations = module_config["insurer_organisation"]
-            for ins in insurer_organisations:
-                data.append(ins)
-        return data
+    @staticmethod
+    def _insurance_search_records(queryset):
+        module_config = queryset.first()
+        if module_config is None:
+            return [DEFAULT_CFG["R4_fhir_insurance_organisation_config"]]
+        return module_config._cfg.get("insurer_organisation", [])
+
+    def _matches_insurance_search(self, insurer):
+        params = self.request.GET
+        for key in params:
+            name, _separator, modifier = key.partition(":")
+            if name not in self.search_parameters:
+                continue
+            if modifier and (name != "name" or modifier not in ("exact", "contains")):
+                raise ValidationError(_("Unsupported search modifier: %(modifier)s") % {"modifier": modifier})
+            for value in filter(None, params.getlist(key)):
+                if name == "_id":
+                    matched = str(insurer["id"]) in split_search_values(value)
+                elif name == "identifier":
+                    matched = any(
+                        str(insurer["code"]) in (token, token.removeprefix("|"))
+                        for token in split_search_values(value)
+                    )
+                elif modifier == "exact":
+                    matched = insurer["name"] == value
+                elif modifier == "contains":
+                    matched = value.casefold() in insurer["name"].casefold()
+                else:
+                    matched = insurer["name"].casefold().startswith(value.casefold())
+                if not matched:
+                    return False
+        return True
 
     def _get_insurance_organisations(self):
         """method to get insurance organisation from module fhir config"""
@@ -248,6 +268,11 @@ class OrganisationViewSet(
         ]
         if identifier == f"{default_insurance_organisation['id']}":
             return serializer.to_representation(obj=default_insurance_organisation)
+
+    def get_search_parameters(self, queryset):
+        if queryset.model is PolicyHolder:
+            return {**self.search_parameters, "_id": logical_id("id"), "name": string("trade_name")}
+        return self.search_parameters
 
     def get_queryset(self):
         return HealthFacility.objects
@@ -290,43 +315,18 @@ class OrganisationViewSet(
         except KeyError:
             return None
 
-    def _serialize_dispatched_data(self, data, serializer_models, user=None):
-        # override this method to support InsuranceOrganisation serializer
-        #  solution - model taken from ModuleConfiguration model
+    @staticmethod
+    def _serialize_dispatched_data(data, serializer_models, user=None):
         serialized = []
         for model, model_data in data.items():
-            serializer_cls = serializer_models.get(model, None)
-            if not serializer_cls:
-                if all(isinstance(md, OrderedDict) for md in model_data):
-                    serialized.extend(self._get_insurance_organisations())
-                else:
-                    # check if we have insurance organisation default config
-                    data_default = self.__check_default_config_insurance_organisation(
-                        model_data, user=user
-                    )
-                    if len(data_default) > 0:
-                        serialized.extend(data_default)
-                    else:
-                        logger.error(
-                            f"Found data of type {model_data} but it couldn't be matched with "
-                            f"any of available serializers {serializer_models}"
-                        )
-                    continue
+            serializer_cls = serializer_models[model]
+            if model is dict:
+                serializer = serializer_cls(user=user)
+                serialized.extend(serializer.to_representation(obj=item) for item in model_data)
             else:
                 serializer = serializer_cls(tuple(model_data), many=True, user=user)
                 serialized.extend(serializer.data)
-
         return serialized
-
-    def __check_default_config_insurance_organisation(self, model_data, user=None):
-        for md in model_data:
-            if md.get("resource_type") == "insurance_organisation":
-                identifier = DEFAULT_CFG["R4_fhir_insurance_organisation_config"]["id"]
-                return [
-                    self._get_insurance_organisation_default(
-                        identifier=identifier, user=user
-                    )
-                ]
 
     def create(self, request, *args, **kwargs):
         """

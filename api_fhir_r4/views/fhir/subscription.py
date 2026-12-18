@@ -11,6 +11,12 @@ from api_fhir_r4.subscriptions.subscriptionSerializer import (
     SubscriptionSerializerSchema,
 )
 from api_fhir_r4.views.fhir.base import BaseFHIRView
+from api_fhir_r4.mapping.subscriptionMapping import SubscriptionStatusMapping
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    coded,
+    logical_id,
+)
 from api_fhir_r4.views.filters import DateUpdatedRequestParameterFilter
 from api_fhir_r4.mixins import ListModelMixin, RetrieveModelMixin
 from core.rights_scope import has_model_right
@@ -37,8 +43,14 @@ from core.rights_scope import has_model_right
     destroy=extend_schema(responses={204: None}),
 )
 class SubscriptionViewSet(
+    ResourceSearchMixin,
     BaseFHIRView, ListModelMixin, RetrieveModelMixin, ModelViewSet
 ):
+    search_parameters = {
+        "_id": logical_id("id"),
+        "status": coded("status", SubscriptionStatusMapping.to_fhir_status),
+    }
+
     _error_while_deleting = "Error while deleting a subscription: %(msg)s"
     serializer_class = SubscriptionSerializer
     http_method_names = ("get", "post", "put", "delete")

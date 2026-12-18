@@ -8,6 +8,14 @@ from api_fhir_r4.model_retrievers import (
 from api_fhir_r4.permissions import FHIRApiCommunicationRequestPermissions
 from api_fhir_r4.serializers import CommunicationSerializer
 from api_fhir_r4.views.fhir.base import BaseFHIRView
+from django.db.models import Q
+from api_fhir_r4.views.filters.resource_search import (
+    ResourceSearchMixin,
+    identifier,
+    logical_id,
+    reference,
+    tokens,
+)
 from api_fhir_r4.views.filters import ValidityFromRequestParameterFilter
 from claim.models import Feedback
 import logging
@@ -16,19 +24,23 @@ logger = logging.getLogger(__name__)
 
 
 class CommunicationViewSet(
+    ResourceSearchMixin,
     BaseFHIRView, MultiIdentifierRetrieverMixin, viewsets.ModelViewSet
 ):
+    search_parameters = {
+        "identifier": identifier(),
+        "_id": logical_id(),
+        "patient": reference("Patient", uuid_field="claim__insuree__uuid"),
+        "status": tokens(lambda value: Q() if value == "completed" else Q(pk__in=[])),
+    }
+
     retrievers = [UUIDIdentifierModelRetriever, CodeIdentifierModelRetriever]
     serializer_class = CommunicationSerializer
     permission_classes = (FHIRApiCommunicationRequestPermissions,)
 
     def list(self, request, *args, **kwargs):
-        queryset = self.get_queryset()
-        identifier = request.GET.get("identifier")
-        if identifier:
-            return self.retrieve(request, *args, **{**kwargs, "identifier": identifier})
-        else:
-            queryset = queryset.filter(*Feedback.filter_validity())
+        queryset = self.filter_queryset(self.get_queryset())
+        queryset = queryset.filter(*Feedback.filter_validity())
         serializer = CommunicationSerializer(
             self.paginate_queryset(queryset), many=True, user=request.user
         )

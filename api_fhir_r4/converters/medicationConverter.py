@@ -202,10 +202,17 @@ class MedicationConverter(BaseFHIRConverter, ReferenceConverterMixin):
         extension.valueTiming = timing
         return extension
 
+    @staticmethod
+    def medical_item_system():
+        return f"{GeneralConfiguration.get_system_base_url().rstrip('/')}/CodeSystem/medical-item"
+
     @classmethod
     def build_fhir_code(cls, fhir_medication, imis_medication):
-        codeable = CodeableConcept.construct()
-        codeable.text = imis_medication.name
+        codeable = cls.build_codeable_concept(
+            code=imis_medication.code,
+            system=cls.medical_item_system(),
+            text=imis_medication.name,
+        )
         fhir_medication.code = codeable
 
     @classmethod

@@ -255,3 +255,5 @@ Explanation of the payload:
 
 # Dependencies
 All required dependencies can be found in the [setup.py](https://github.com/openimis/openimis-be-api_fhir_r4_py/blob/master/setup.py) file.
+
+See [FHIR R4 search](docs/fhir-search.md) for supported query patterns and metadata.

@@ -230,11 +230,13 @@ class PatientConverter(
 
     @classmethod
     def __build_chfid_identifier(cls, chfid):
-        return cls.build_fhir_identifier(
+        identifier = cls.build_fhir_identifier(
             chfid,
             R4IdentifierConfig.get_fhir_identifier_type_system(),
             R4IdentifierConfig.get_fhir_generic_type_code(),
         )
+        identifier.system = R4IdentifierConfig.get_insuree_identifier_system()
+        return identifier
 
     @classmethod
     def build_imis_identifiers(cls, imis_insuree, fhir_patient):
@@ -255,12 +257,7 @@ class PatientConverter(
     @classmethod
     def build_fhir_chfid_identifier(cls, identifiers, imis_insuree):
         cls._validate_imis_identifier_code(imis_insuree)
-        identifier = cls.build_fhir_identifier(
-            imis_insuree.chf_id,
-            R4IdentifierConfig.get_fhir_identifier_type_system(),
-            R4IdentifierConfig.get_fhir_generic_type_code(),
-        )
-        identifiers.append(identifier)
+        identifiers.append(cls.__build_chfid_identifier(imis_insuree.chf_id))
 
     @classmethod
     def build_fhir_passport_identifier(cls, identifiers, imis_insuree):
