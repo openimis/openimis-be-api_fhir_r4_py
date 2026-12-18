@@ -29,7 +29,7 @@ from api_fhir_r4.views.filters.resource_search import (
     apply_resource_search, identifier, logical_id, split_search_values, string,
 )
 from rest_framework.exceptions import ValidationError
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext
 from api_fhir_r4.serializers import (
     PolicyHolderOrganisationSerializer,
     HealthFacilityOrganisationSerializer,
@@ -222,7 +222,9 @@ class OrganisationViewSet(
             if name not in self.search_parameters:
                 continue
             if modifier and (name != "name" or modifier not in ("exact", "contains")):
-                raise ValidationError(_("Unsupported search modifier: %(modifier)s") % {"modifier": modifier})
+                raise ValidationError(
+                    gettext("Unsupported search modifier: %(modifier)s") % {"modifier": modifier}
+                )
             for value in filter(None, params.getlist(key)):
                 if name == "_id":
                     matched = str(insurer["id"]) in split_search_values(value)
